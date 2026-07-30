@@ -3,6 +3,8 @@ import { useState, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabaseClient";
 
+export const dynamic = "force-dynamic";
+
 export default function Login() {
   return (
     <Suspense fallback={null}>
