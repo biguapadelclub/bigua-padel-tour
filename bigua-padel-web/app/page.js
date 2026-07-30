@@ -1,89 +1,122 @@
-import { supabase } from "../lib/supabaseClient";
-import Link from "next/link";
+"use client";
+import { useState, Suspense } from "react";
+import { useSearchParams, useRouter } from "next/navigation";
+import { supabase } from "../../lib/supabaseClient";
 
-// Esta página trae los torneos reales desde Supabase, sin necesidad de login.
-async function getTournaments() {
-  const { data, error } = await supabase
-    .from("tournaments")
-    .select("id, name, start_date, status, price, max_spots, notes, format, clubs(name)")
-    .order("start_date", { ascending: true });
+export const dynamic = "force-dynamic";
 
-  if (error) {
-    console.error(error);
-    return [];
-  }
-  return data || [];
-}
-
-function TourneyCard({ t }) {
+export default function Login() {
   return (
-    <div className="bg-white border border-[#E4E0D3] rounded-2xl p-5">
-      <div className="flex justify-between items-start gap-2">
-        <div>
-          <h3 className="font-bold leading-tight">{t.name}</h3>
-          <p className="text-xs text-[#5B6660]">{t.clubs?.name} · {t.start_date}</p>
-        </div>
-        <span className="text-xs font-bold bg-[#F1EFE4] px-2 py-1 rounded-full whitespace-nowrap">
-          {t.format}
-        </span>
-      </div>
-      {t.notes && <p className="text-xs text-[#5B6660] mt-2.5 italic">{t.notes}</p>}
-      <div className="text-xs text-[#5B6660] mt-2.5">
-        Cupo: {t.max_spots} · ${Number(t.price).toLocaleString("es-AR")}
-      </div>
-    </div>
+    <Suspense fallback={null}>
+      <LoginForm />
+    </Suspense>
   );
 }
 
-export default async function Home() {
-  const tournaments = await getTournaments();
-  const semana = tournaments.filter((t) => t.status === "semana");
-  const proximos = tournaments.filter((t) => t.status !== "semana");
+function LoginForm() {
+  const params = useSearchParams();
+  const router = useRouter();
+  const [role, setRole] = useState(params.get("role") || "jugador");
+  const [mode, setMode] = useState("login"); // login | signup
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [whatsapp, setWhatsapp] = useState("");
+  const [clubName, setClubName] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  async function handleLogin(e) {
+    e.preventDefault();
+    setLoading(true);
+    setError("");
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    setLoading(false);
+    if (error) return setError(error.message);
+    router.push(role === "admin" ? "/admin" : "/jugador");
+  }
+
+  async function handleSignup(e) {
+    e.preventDefault();
+    setLoading(true);
+    setError("");
+
+    const { data, error } = await supabase.auth.signUp({ email, password });
+    if (error) { setLoading(false); return setError(error.message); }
+
+    let club_id = null;
+    if (role === "admin") {
+      // busca el club por nombre, o lo crea si no existe
+      const { data: existing } = await supabase.from("clubs").select("id").eq("name", clubName).maybeSingle();
+      if (existing) {
+        club_id = existing.id;
+      } else {
+        const { data: created, error: clubError } = await supabase
+          .from("clubs").insert({ name: clubName }).select("id").single();
+        if (clubError) { setLoading(false); return setError(clubError.message); }
+        club_id = created.id;
+      }
+    }
+
+    const { error: profileError } = await supabase.from("profiles").insert({
+      id: data.user.id,
+      role,
+      club_id,
+      first_name: firstName,
+      last_name: lastName,
+      whatsapp,
+    });
+
+    setLoading(false);
+    if (profileError) return setError(profileError.message);
+    router.push(role === "admin" ? "/admin" : "/jugador");
+  }
 
   return (
-    <div>
-      <header className="bg-ink">
-        <div className="max-w-5xl mx-auto px-6 py-9 flex items-start justify-between gap-4 flex-wrap">
-          <div>
-            <h1 className="display text-white text-2xl md:text-3xl">Bigua Padel Tour</h1>
-            <p className="text-white/60 mt-1 text-sm max-w-sm">
-              Torneos, inscripciones, ranking y cobros, todo en un mismo lugar.
-            </p>
-          </div>
-          <div className="flex gap-2">
-            <Link href="/login?role=jugador" className="rounded-full px-4 py-2.5 text-sm font-bold bg-white/10 text-white border border-white/25">
-              Soy jugador
-            </Link>
-            <Link href="/login?role=admin" className="rounded-full px-4 py-2.5 text-sm font-bold bg-lime text-ink">
-              Soy administrador
-            </Link>
-          </div>
+    <div className="min-h-screen flex items-center justify-center p-6">
+      <div className="w-full max-w-sm bg-white border border-[#E4E0D3] rounded-2xl p-6">
+        <h1 className="display text-xl mb-4 text-center">Bigua Padel Tour</h1>
+
+        <div className="flex gap-2 mb-4">
+          <button onClick={() => setRole("jugador")} className={`flex-1 rounded-full py-2 text-sm font-bold ${role === "jugador" ? "bg-ink text-lime" : "border border-ink"}`}>Jugador</button>
+          <button onClick={() => setRole("admin")} className={`flex-1 rounded-full py-2 text-sm font-bold ${role === "admin" ? "bg-ink text-lime" : "border border-ink"}`}>Administrador</button>
         </div>
-      </header>
 
-      <main className="max-w-5xl mx-auto px-6 py-8 space-y-9">
-        <section>
-          <h2 className="display text-xl mb-4">Activos esta semana</h2>
-          {semana.length === 0 ? (
-            <p className="text-sm text-[#5B6660]">No hay torneos activos esta semana.</p>
-          ) : (
-            <div className="grid md:grid-cols-2 gap-4">
-              {semana.map((t) => <TourneyCard key={t.id} t={t} />)}
-            </div>
-          )}
-        </section>
+        <div className="flex gap-2 mb-4 text-xs font-bold">
+          <button onClick={() => setMode("login")} className={mode === "login" ? "underline" : "text-[#5B6660]"}>Ya tengo cuenta</button>
+          <span>·</span>
+          <button onClick={() => setMode("signup")} className={mode === "signup" ? "underline" : "text-[#5B6660]"}>Crear cuenta</button>
+        </div>
 
-        <section>
-          <h2 className="display text-xl mb-4">Próximos torneos</h2>
-          {proximos.length === 0 ? (
-            <p className="text-sm text-[#5B6660]">Todavía no hay torneos próximos cargados.</p>
-          ) : (
-            <div className="grid md:grid-cols-2 gap-4">
-              {proximos.map((t) => <TourneyCard key={t.id} t={t} />)}
-            </div>
+        <form onSubmit={mode === "login" ? handleLogin : handleSignup} className="space-y-3">
+          <input required type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)}
+            className="w-full border border-[#D8D4C4] rounded-lg px-3 py-2 text-sm" />
+          <input required type="password" placeholder="Contraseña" value={password} onChange={(e) => setPassword(e.target.value)}
+            className="w-full border border-[#D8D4C4] rounded-lg px-3 py-2 text-sm" />
+
+          {mode === "signup" && (
+            <>
+              <input required placeholder="Nombre" value={firstName} onChange={(e) => setFirstName(e.target.value)}
+                className="w-full border border-[#D8D4C4] rounded-lg px-3 py-2 text-sm" />
+              <input required placeholder="Apellido" value={lastName} onChange={(e) => setLastName(e.target.value)}
+                className="w-full border border-[#D8D4C4] rounded-lg px-3 py-2 text-sm" />
+              <input required placeholder="WhatsApp (549...)" value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)}
+                className="w-full border border-[#D8D4C4] rounded-lg px-3 py-2 text-sm" />
+              {role === "admin" && (
+                <input required placeholder="Nombre de tu club" value={clubName} onChange={(e) => setClubName(e.target.value)}
+                  className="w-full border border-[#D8D4C4] rounded-lg px-3 py-2 text-sm" />
+              )}
+            </>
           )}
-        </section>
-      </main>
+
+          {error && <p className="text-xs text-red-600">{error}</p>}
+
+          <button disabled={loading} type="submit" className="w-full bg-ink text-lime rounded-full py-2.5 text-sm font-bold">
+            {loading ? "Un momento..." : mode === "login" ? "Entrar" : "Crear cuenta"}
+          </button>
+        </form>
+      </div>
     </div>
   );
 }
