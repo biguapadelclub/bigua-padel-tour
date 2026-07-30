@@ -1,0 +1,6 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body { background: #F6F4EC; color: #132420; }
+.display { font-family: 'Arial Black', sans-serif; letter-spacing: -0.01em; }
